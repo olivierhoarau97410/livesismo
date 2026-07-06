@@ -116,8 +116,8 @@ def make_vue3d_html(df: pd.DataFrame, vert_exag: float = 4.0) -> str:
 <meta charset="UTF-8">
 <style>
 * {{ margin:0; padding:0; box-sizing:border-box; }}
-body {{ background:#0d0d18; overflow:hidden; font-family:'Segoe UI',sans-serif; }}
-#c {{ display:block; width:100%; height:100%; }}
+html, body {{ width:100%; height:100%; overflow:hidden; background:#0d0d18; font-family:'Segoe UI',sans-serif; }}
+#c {{ display:block; width:100%; height:100%; position:absolute; top:0; left:0; }}
 #legend {{
     position:absolute; bottom:12px; left:12px;
     background:rgba(255,255,255,0.92); border-radius:8px;

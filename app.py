@@ -287,8 +287,18 @@ with tab_3d:
     st.caption(f"Affichage : {len(df)} événements ({src_label}) · "
                "🖱 Glisser=rotation · ⇧+Glisser=panoramique · Molette=zoom · Double-clic=reset")
 
+    # Hauteur responsive : 70vh sur mobile, 640px sur desktop
+    vh = 640
     html_3d = make_vue3d_html(df, vert_exag=vert_exag)
-    components.html(html_3d, height=640, scrolling=False)
+    components.html(html_3d, height=vh, scrolling=False)
+    st.markdown("""<style>
+    /* Iframe 3D : toujours pleine largeur, hauteur fixe */
+    iframe[title="components.v1.html"] {
+        width: 100% !important;
+        min-height: 400px !important;
+        border: none !important;
+    }
+    </style>""", unsafe_allow_html=True)
 
 # ── Tab 3 : Statistiques ──────────────────────────────────────────────────────
 with tab_stats:
