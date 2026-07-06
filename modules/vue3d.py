@@ -334,7 +334,12 @@ canvas.addEventListener('touchmove', e=>{{
     if(e.touches.length===1 && isDragging){{
         const dx=e.touches[0].clientX-lastX, dy=e.touches[0].clientY-lastY;
         lastX=e.touches[0].clientX; lastY=e.touches[0].clientY;
-        pivotGroup.rotation.y+=dx*0.008; pivotGroup.rotation.x+=dy*0.008;
+        if(mode==='pan') {{
+            pivotGroup.position.x += dx*0.08;
+            pivotGroup.position.y -= dy*0.08;
+        }} else {{
+            pivotGroup.rotation.y+=dx*0.008; pivotGroup.rotation.x+=dy*0.008;
+        }}
     }}
     if(e.touches.length===2){{
         const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
