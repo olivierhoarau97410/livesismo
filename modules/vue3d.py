@@ -346,13 +346,16 @@ canvas.addEventListener('touchend',()=>isDragging=false);
 
 // ── Resize & boucle ────────────────────────────────────────────────────────
 function resize() {{
-    const w=canvas.clientWidth, h=canvas.clientHeight||600;
-    renderer.setSize(w,h,false);
-    camera.aspect=w/h;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
     camera.updateProjectionMatrix();
 }}
 window.addEventListener('resize', resize);
+// Appel immédiat + second appel après le paint pour être sûr
 resize();
+requestAnimationFrame(resize);
 
 (function animate() {{
     requestAnimationFrame(animate);
