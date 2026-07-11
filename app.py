@@ -288,7 +288,7 @@ with tab_3d:
                "🖱 Glisser=rotation · ⇧+Glisser=panoramique · Molette=zoom · Double-clic=reset")
 
     html_3d = make_vue3d_html(df, vert_exag=vert_exag)
-    st.iframe(html_3d, height=640, scrolling=False)
+    components.html(html_3d, height=640, scrolling=False)
     st.markdown("""<style>
     /* Iframe 3D : toujours pleine largeur, hauteur fixe */
     iframe[title="components.v1.html"] {
