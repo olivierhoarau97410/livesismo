@@ -46,37 +46,49 @@ def fetch_fdsn(days: int = 90, zone: str = "ile") -> pd.DataFrame:
         return st.session_state[cache_key]
 
     try:
-        from obspy.clients.fdsn import Client
-        from obspy import UTCDateTime
+        import requests
+        from datetime import timedelta
 
-        client = Client("IPGP")
         coords = ZONE_PF if zone == "pf" else ZONE_ILE
+        now   = datetime.now(timezone.utc)
+        start = now - timedelta(days=days)
 
-        fin    = UTCDateTime.now()
-        debut  = fin - days * 86400
+        # API FDSN text — aucune extension C, pure HTTP
+        url = "http://ws.ipgp.fr/fdsnws/event/1/query"
+        params = {
+            "starttime" : start.strftime("%Y-%m-%dT%H:%M:%S"),
+            "endtime"   : now.strftime("%Y-%m-%dT%H:%M:%S"),
+            "minlat"    : coords["minlat"],
+            "maxlat"    : coords["maxlat"],
+            "minlon"    : coords["minlon"],
+            "maxlon"    : coords["maxlon"],
+            "orderby"   : "time",
+            "format"    : "text",
+        }
+        resp = requests.get(url, params=params, timeout=30)
+        resp.raise_for_status()
 
-        cat = client.get_events(
-            starttime=debut, endtime=fin,
-            **coords,
-            orderby="time",
-        )
-
+        # Format text FDSN : colonnes séparées par "|"
+        # EventID|Time|Latitude|Longitude|Depth/km|Author|Catalog|Contributor|ContributorID|MagType|Magnitude|MagAuthor|EventLocationName
         rows = []
-        for ev in cat:
-            orig = ev.preferred_origin() or (ev.origins[0] if ev.origins else None)
-            if not orig:
+        for line in resp.text.splitlines():
+            if line.startswith("#") or not line.strip():
                 continue
-            mag_obj = ev.preferred_magnitude() or (ev.magnitudes[0] if ev.magnitudes else None)
-            rows.append({
-                "date"        : str(orig.time),
-                "latitude"    : orig.latitude,
-                "longitude"   : orig.longitude,
-                "profondeur_km": round(orig.depth / 1000, 2) if orig.depth else np.nan,
-                "magnitude"   : round(mag_obj.mag, 2) if mag_obj else np.nan,
-                "type_magnitude": mag_obj.magnitude_type if mag_obj else "",
-                "evaluation"  : orig.evaluation_mode or "",
-                "source"      : "fdsn_live",
-            })
+            parts = line.split("|")
+            if len(parts) < 11:
+                continue
+            try:
+                rows.append({
+                    "date"          : parts[1].strip(),
+                    "latitude"      : float(parts[2]),
+                    "longitude"     : float(parts[3]),
+                    "profondeur_km" : float(parts[4]) if parts[4].strip() else np.nan,
+                    "magnitude"     : float(parts[10]) if parts[10].strip() else np.nan,
+                    "type_magnitude": parts[9].strip(),
+                    "source"        : "fdsn_live",
+                })
+            except (ValueError, IndexError):
+                continue
 
         df = pd.DataFrame(rows)
         if df.empty:
