@@ -310,7 +310,7 @@ with tab_stats:
         with col_a:
             # Timeline : nb de séismes par semaine
             df_t = df.copy()
-            df_t["semaine"] = df_t["date"].dt.to_period("W").apply(lambda p: p.start_time)
+            df_t["semaine"] = df_t["date"].dt.to_period("W").dt.start_time
             df_t["semaine"] = pd.to_datetime(df_t["semaine"])
             timeline = df_t.groupby("semaine").size().reset_index(name="count")
             fig_tl = px.bar(
