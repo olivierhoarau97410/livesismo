@@ -124,7 +124,7 @@ with st.sidebar:
     days_live = st.slider("Fenêtre temporelle (jours)", 7, 365, 90, step=7,
                           help="Données téléchargées depuis FDSN IPGP, rechargées automatiquement toutes les heures")
 
-    if st.button("🔄 Forcer le rafraîchissement", use_container_width=True):
+    if st.button("🔄 Forcer le rafraîchissement", width="stretch"):
         # Vide le cache FDSN (session) + le cache CSV (server)
         keys_to_clear = [k for k in st.session_state if k.startswith("fdsn_cache_")]
         for k in keys_to_clear:
@@ -287,10 +287,8 @@ with tab_3d:
     st.caption(f"Affichage : {len(df)} événements ({src_label}) · "
                "🖱 Glisser=rotation · ⇧+Glisser=panoramique · Molette=zoom · Double-clic=reset")
 
-    # Hauteur responsive : 70vh sur mobile, 640px sur desktop
-    vh = 640
     html_3d = make_vue3d_html(df, vert_exag=vert_exag)
-    components.html(html_3d, height=vh, scrolling=False)
+    st.iframe(html_3d, height=640, scrolling=False)
     st.markdown("""<style>
     /* Iframe 3D : toujours pleine largeur, hauteur fixe */
     iframe[title="components.v1.html"] {
@@ -325,7 +323,7 @@ with tab_stats:
                 paper_bgcolor="#ffffff", plot_bgcolor="#f9f9fb",
                 font_color="#444", title_font_color="#1a1a2e",
             )
-            st.plotly_chart(fig_tl, use_container_width=True)
+            st.plotly_chart(fig_tl, width="stretch")
 
         with col_b:
             # Distribution magnitudes
@@ -341,7 +339,7 @@ with tab_stats:
                 paper_bgcolor="#ffffff", plot_bgcolor="#f9f9fb",
                 font_color="#444", title_font_color="#1a1a2e",
             )
-            st.plotly_chart(fig_mag, use_container_width=True)
+            st.plotly_chart(fig_mag, width="stretch")
 
         col_c, col_d = st.columns(2)
 
@@ -361,7 +359,7 @@ with tab_stats:
                 paper_bgcolor="#ffffff", plot_bgcolor="#f9f9fb",
                 font_color="#444", title_font_color="#1a1a2e",
             )
-            st.plotly_chart(fig_sc, use_container_width=True)
+            st.plotly_chart(fig_sc, width="stretch")
 
         with col_d:
             # Sismicité par année
@@ -386,7 +384,7 @@ with tab_stats:
                                 side="right", color="#ef5350"),
                     legend=dict(bgcolor="rgba(255,255,255,0.8)"),
                 )
-                st.plotly_chart(fig_an, use_container_width=True)
+                st.plotly_chart(fig_an, width="stretch")
 
         # Statistiques textuelles
         st.markdown("#### Résumé")
@@ -414,7 +412,7 @@ with tab_data:
 
     st.dataframe(
         df_show,
-        use_container_width=True,
+        width="stretch",
         height=500,
         column_config={
             "magnitude"     : st.column_config.NumberColumn("Mag.", format="%.1f"),
