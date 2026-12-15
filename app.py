@@ -176,9 +176,7 @@ with st.sidebar:
     # ── Options d'affichage ───────────────────────────────────────────────────
     st.markdown("**🗺 Carte 2D**")
     basemap = st.selectbox("Fond de carte",
-                           ["CartoDB positron", "OpenStreetMap",
-                            "CartoDB dark_matter",
-                            "Esri World Imagery", "Esri Topo"])
+                           ["OpenStreetMap", "Esri World Imagery", "Esri Topo"])
     cluster_pts = st.checkbox("Regrouper les points", value=True)
 
     st.divider()
