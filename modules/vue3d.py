@@ -56,7 +56,8 @@ def make_vue3d_html(df: pd.DataFrame, vert_exag: float = 4.0) -> str:
     lat_1d, lon_1d, Z, synthetic = _load_terrain()
 
     nrows, ncols = Z.shape
-    z_min = float(np.nanmin(Z))
+    Z = np.clip(Z, 0, None)          # mer (et « sans donnée ») au niveau 0
+    z_min = 0.0
     z_max = float(np.nanmax(Z))
 
     # Normalisation terrain → cube [-30, 30]
@@ -84,18 +85,24 @@ def make_vue3d_html(df: pd.DataFrame, vert_exag: float = 4.0) -> str:
             lon = row.get("longitude")
             depth = row.get("profondeur_km", 0)
             mag   = row.get("magnitude", np.nan)
-            date  = str(row.get("date", ""))[:16]
+            date  = f"{row['date_reunion']:%d/%m/%Y %H:%M}"
+            typ   = row.get("type_magnitude", "M")
             if pd.isna(lat) or pd.isna(lon): continue
             depth = 0 if pd.isna(depth) else float(depth)
             # depth en km → unités Three.js (négatif = sous la surface)
             y_pos = -depth * DEPTH_SCALE
+            if depth < 0:            # foyer au-dessus du niveau de la mer : même échelle que le relief
+                # sans dépasser le sol (les profondeurs sont connues à quelques centaines de mètres près)
+                i = int(np.argmin(np.abs(lat_1d - float(lat))))
+                j = int(np.argmin(np.abs(lon_1d - float(lon))))
+                y_pos = norm_z(min(-depth * 1000, float(Z[i, j])))
             quakes.append({
                 "x": round(norm_lon(float(lon)), 3),
                 "z": round(norm_lat(float(lat)), 3),
                 "y": round(y_pos, 3),
                 "r": round(_mag_size(mag), 3),
                 "c": _mag_color(mag),
-                "label": f"M{mag:.1f} | {depth:.1f} km | {date} UTC" if not pd.isna(mag) else f"{depth:.1f} km | {date}",
+                "label": f"{typ} {mag:.1f} | {depth:.1f} km | {date} (heure Réunion)" if not pd.isna(mag) else f"{depth:.1f} km | {date}",
             })
     quakes_json = json.dumps(quakes)
 

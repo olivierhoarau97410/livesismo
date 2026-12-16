@@ -2,7 +2,7 @@
 LIVESISMO — Sismicité live · île de La Réunion
 =======================================================================
 Auteur : Olivier Hoarau — juin 2026
-Stack  : Streamlit · ObsPy (FDSN IPGP) · Plotly · Folium
+Stack  : Streamlit · catalogue FDSN IPGP · Plotly · Folium
 
 Lancement local  : streamlit run app.py
 Données terrain  : générer data/terrain_250m.npz avec tools/build_dem.py
@@ -20,7 +20,7 @@ st.set_page_config(
     page_title="LIVESISMO — île de La Réunion",
     page_icon="🌋",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",   # ouverte sur ordinateur, repliée sur téléphone
 )
 
 # ── CSS personnalisé ─────────────────────────────────────────────────────────
@@ -99,9 +99,10 @@ hr { border-color: #e0e0e8; }
 """, unsafe_allow_html=True)
 
 # ── Imports modules internes ──────────────────────────────────────────────────
-from modules.fetch   import get_all_events, apply_filters, load_historique, fetch_fdsn
+from modules.fetch   import get_catalogue, apply_filters, vider_cache, load_historique, FUSEAU
 from modules.carte2d import make_carte
 from modules.vue3d   import make_vue3d_html
+from modules.fiabilite import afficher as afficher_fiabilite, load_reperes, ANNEE_FIABLE, MAG_FIABLE
 import streamlit.components.v1 as components
 
 
@@ -109,58 +110,55 @@ import streamlit.components.v1 as components
 #  SIDEBAR — Filtres & contrôles
 # ═══════════════════════════════════════════════════════════════════════════════
 
+with st.spinner("Lecture du catalogue de l'IPGP…"):
+    catalogue, info = get_catalogue()
+
+if catalogue.empty:
+    st.error("Aucune donnée disponible : le service de l'IPGP ne répond pas et la copie locale "
+             "data/seismes_historique.csv est absente.")
+    st.stop()
+
+aujourdhui = pd.Timestamp.now(tz=FUSEAU).date()      # le serveur est en UTC
+premier_jour = catalogue["date_reunion"].min().date()
+
 with st.sidebar:
     st.markdown("## 🌋 LIVESISMO")
-    st.markdown("Piton de la Fournaise · IPGP / OVPF")
+    st.markdown("Île de La Réunion · IPGP / OVPF")
     st.divider()
 
     # ── Bloc 1 : Sismicité récente ────────────────────────────────────────────
     st.markdown("""<div style='background:#fff3f3;border-left:4px solid #ef5350;
         border-radius:6px;padding:8px 12px;margin-bottom:8px'>
         <b style='color:#c62828'>⚡ SISMICITÉ RÉCENTE</b><br>
-        <small style='color:#888'>Source : FDSN IPGP (live, cache 1h)</small>
+        <small style='color:#888'>Catalogue en ligne de l'IPGP, relu toutes les heures</small>
         </div>""", unsafe_allow_html=True)
 
     days_live = st.slider("Fenêtre temporelle (jours)", 7, 365, 90, step=7,
-                          help="Données téléchargées depuis FDSN IPGP, rechargées automatiquement toutes les heures")
+                          help="Ce que l'appli compte comme « récent ». Si la case du dessous est décochée, seuls ces jours-là sont affichés.")
 
     if st.button("🔄 Forcer le rafraîchissement", width="stretch"):
-        # Vide le cache FDSN (session) + le cache CSV (server)
-        keys_to_clear = [k for k in st.session_state if k.startswith("fdsn_cache_")]
-        for k in keys_to_clear:
-            del st.session_state[k]
-        load_historique.clear()
+        vider_cache()
         st.rerun()
 
     st.divider()
 
     # ── Bloc 2 : Sismicité pluridécennale ────────────────────────────────────
-    st.markdown("""<div style='background:#f3f6ff;border-left:4px solid #5c6bc0;
+    st.markdown(f"""<div style='background:#f3f6ff;border-left:4px solid #5c6bc0;
         border-radius:6px;padding:8px 12px;margin-bottom:8px'>
-        <b style='color:#283593'>📚 SISMICITÉ PLURIDÉCENNALE</b><br>
-        <small style='color:#888'>Source : catalogue IPGP 2005–2025</small>
+        <b style='color:#283593'>📚 TOUT LE CATALOGUE</b><br>
+        <small style='color:#888'>Surtout depuis {ANNEE_FIABLE} : voir l'onglet Fiabilité</small>
         </div>""", unsafe_allow_html=True)
 
-    show_historique = st.checkbox("Afficher les 20 ans de données", value=True,
-                                  help="Décocher pour ne voir que la sismicité récente (fenêtre FDSN ci-dessus)")
+    show_historique = st.checkbox("Afficher tout le catalogue", value=True,
+                                  help="Décocher pour ne voir que la sismicité récente (fenêtre ci-dessus)")
 
     if show_historique:
-        _hist_info = load_historique()
-        if not _hist_info.empty:
-            _d0 = _hist_info["date"].min().strftime("%d/%m/%Y")
-            _d1 = _hist_info["date"].max().strftime("%d/%m/%Y")
-            st.caption(f"Base disponible : {_d0} → {_d1} · {len(_hist_info):,} événements")
-        col1, col2 = st.columns(2)
-        with col1:
-            d_start = st.date_input("Depuis", date(2005, 1, 1),
-                                    min_value=date(2005, 1, 1),
-                                    max_value=date.today(),
-                                    format="DD/MM/YYYY")
-        with col2:
-            d_end = st.date_input("Jusqu'au", date.today(),
-                                  min_value=date(2005, 1, 1),
-                                  max_value=date.today(),
-                                  format="DD/MM/YYYY")
+        st.caption(f"Du {premier_jour:%d/%m/%Y} à aujourd'hui · {len(catalogue)} séismes, "
+                   f"dont {int((catalogue['annee'] < ANNEE_FIABLE).sum())} seulement avant {ANNEE_FIABLE}")
+        d_start = st.date_input("Depuis", premier_jour, min_value=premier_jour,
+                                max_value=aujourdhui, format="DD/MM/YYYY")
+        d_end = st.date_input("Jusqu'au", aujourdhui, min_value=premier_jour,
+                              max_value=aujourdhui, format="DD/MM/YYYY")
     else:
         d_start, d_end = None, None
 
@@ -168,8 +166,10 @@ with st.sidebar:
 
     # ── Filtres communs ───────────────────────────────────────────────────────
     st.markdown("**🎚 Filtres communs**")
-    mag_range = st.slider("Magnitude", -1.0, 7.0, (0.0, 7.0), step=0.1)
-    dep_range = st.slider("Profondeur (km)", 0, 60, (0, 40))
+    mag_range = st.slider("Magnitude", -1.0, 7.0, (-1.0, 7.0), step=0.1)
+    dep_range = st.slider("Profondeur (km)", -3, 60, (-3, 60),
+                          help="Comptée depuis le niveau de la mer. Une valeur négative est normale : "
+                               "le foyer est dans le volcan, au-dessus du niveau de la mer.")
 
     st.divider()
 
@@ -178,69 +178,77 @@ with st.sidebar:
     basemap = st.selectbox("Fond de carte",
                            ["OpenStreetMap", "Esri World Imagery", "Esri Topo"])
     cluster_pts = st.checkbox("Regrouper les points", value=True)
+    voir_reperes = st.checkbox("Séismes marquants hors base (★)", value=True,
+                               help="Séismes connus par d'autres sources mais absents du catalogue en ligne")
 
     st.divider()
     st.markdown("**🏔 Vue 3D**")
     vert_exag = st.slider("Exagération verticale", 1.0, 10.0, 4.0, step=0.5)
 
     st.divider()
-    st.caption("Données : FDSN IPGP · RGEALTI IGN 1 m · OVPF")
+    st.caption("Données : catalogue IPGP / OVPF · RGE ALTI® IGN")
 
 # ═══════════════════════════════════════════════════════════════════════════════
 #  CHARGEMENT DES DONNÉES
 # ═══════════════════════════════════════════════════════════════════════════════
 
-with st.spinner("Chargement des données…"):
-    # Sismicité récente (FDSN live, toujours chargée)
-    df_live = fetch_fdsn(days=days_live)
-    if "source" not in df_live.columns:
-        df_live["source"] = "fdsn_live"
+debut_recent = pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=days_live)
+df_all = catalogue if show_historique else catalogue[catalogue["date"] >= debut_recent]
 
-    # Sismicité historique (CSV local, seulement si activée)
-    if show_historique:
-        df_hist = load_historique()
-        # Éviter les doublons avec le live : on garde l'historique avant le début du live
-        if not df_live.empty and not df_hist.empty:
-            cutoff = df_live["date"].min()
-            df_hist = df_hist[df_hist["date"] < cutoff]
-        df_all = pd.concat([df_hist, df_live], ignore_index=True).sort_values("date", ascending=False)
-    else:
-        df_all = df_live.copy()
-
-if df_all.empty:
-    st.error("Aucune donnée disponible. Vérifiez la connexion FDSN et le fichier data/seismes_historique.csv")
-    st.stop()
-
-# Filtres magnitude, profondeur et dates (les dates filtrent tout le dataset)
+# Filtres magnitude, profondeur et dates (heure de La Réunion)
 df = apply_filters(df_all, mag_range[0], mag_range[1],
                    dep_range[0], dep_range[1], d_start, d_end)
-
-n_live = int((df["source"] == "fdsn_live").sum()) if "source" in df.columns else 0
-n_hist = len(df) - n_live
+n_recent = int((df["date"] >= debut_recent).sum())
 
 # ═══════════════════════════════════════════════════════════════════════════════
 #  EN-TÊTE — métriques
 # ═══════════════════════════════════════════════════════════════════════════════
 
 st.markdown("# 🌋 LIVESISMO — île de La Réunion")
-st.markdown("Sismicité live en temps différé · Réseau PF · IPGP / OVPF")
+if info["en_ligne"]:
+    lu = pd.Timestamp(info["heure"]).tz_convert(FUSEAU)
+    st.markdown(f"Réseau PF · IPGP / OVPF · catalogue lu le {lu:%d/%m/%Y à %H:%M} (heure de La Réunion)")
+else:
+    derniere = load_historique()["date_reunion"].max()
+    st.warning(f"Le service de l'IPGP ne répond pas. L'appli affiche sa copie locale, "
+               f"arrêtée au {derniere:%d/%m/%Y} : les séismes plus récents manquent.")
 
 m1, m2, m3, m4, m5 = st.columns(5)
 
+# Un séisme en ML et un séisme en Md ne se comparent pas : deux maximums séparés
+def plus_fort(d):
+    if d.empty:
+        return "—", "aucun dans cette sélection"
+    x = d.loc[d["magnitude"].idxmax()]
+    return f"{x['magnitude']:.2f}".replace(".", ","), f"le {x['date_reunion']:%d/%m/%Y}"
+
+est_ml = df["type_magnitude"].eq("ML")
 with m1:
-    st.metric("Séismes (filtrés)", f"{len(df):,}",
-              help="Nombre d'événements correspondant aux filtres actifs")
+    st.metric("Séismes affichés", f"{len(df)}",
+              help="Nombre de séismes correspondant aux filtres de gauche")
+    st.caption(f"dont {n_recent} sur {days_live} jours")
 with m2:
-    mag_max = df["magnitude"].max() if not df.empty else 0
-    st.metric("Magnitude max", f"{mag_max:.1f}" if not np.isnan(mag_max) else "—")
+    valeur, quand = plus_fort(df[est_ml])
+    st.metric("Plus fort en ML", valeur,
+              help="Magnitude locale, calculée sur l'amplitude des ondes. Peu de séismes de la base en ont une.")
+    st.caption(quand)
 with m3:
-    last_date = df["date"].max() if not df.empty else None
-    st.metric("Dernier event", str(last_date)[:16] if last_date else "—")
+    valeur, quand = plus_fort(df[~est_ml])
+    st.metric("Plus fort en Md", valeur,
+              help="Magnitude de durée : celle de presque toute la base. À ne pas comparer aux ML.")
+    st.caption(quand)
 with m4:
-    st.metric("Live (FDSN)", f"{n_live}", delta=f"derniers {days_live}j",
-              delta_color="normal")
+    if df.empty:
+        st.metric("Dernier séisme", "—")
+    else:
+        d0 = df.loc[df["date"].idxmax()]
+        st.metric("Dernier séisme", f"{d0['date_reunion']:%d/%m %H:%M}", help="Heure de La Réunion")
+        st.caption(f"{d0['type_magnitude']} {d0['magnitude']:.1f}".replace(".", ","))
 with m5:
-    st.metric("Historique", f"{n_hist:,}", delta="CSV local")
+    st.metric("Base fiable depuis", f"{ANNEE_FIABLE}",
+              help="Avant 2020, le catalogue en ligne est presque vide. "
+                   "Détails dans l'onglet « Fiabilité & records ».")
+    st.caption(f"pour les magnitudes > {MAG_FIABLE}".replace(".", ","))
 
 st.divider()
 
@@ -248,23 +256,32 @@ st.divider()
 #  ONGLETS PRINCIPAUX
 # ═══════════════════════════════════════════════════════════════════════════════
 
-tab_carte, tab_3d, tab_stats, tab_data = st.tabs(
-    ["🗺  Carte régionale", "🌋  Vue 3D profondeur", "📊  Statistiques", "📋  Données brutes"]
+tab_carte, tab_3d, tab_stats, tab_fiab, tab_data = st.tabs(
+    ["🗺  Carte régionale", "🌋  Vue 3D profondeur", "📊  Statistiques",
+     "🔎  Fiabilité & records", "📋  Données brutes"]
 )
 
 # ── Tab 1 : Carte 2D Folium ────────────────────────────────────────────────────
 with tab_carte:
     from streamlit_folium import st_folium
 
-    st.markdown(f"### Carte sismique — {len(df)} événements")
+    st.markdown(f"### Carte sismique : {len(df)} séismes")
     if not df.empty:
         recent = df[df["date"] >= pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=7)]
         if not recent.empty:
-            st.info(f"⚡ **{len(recent)} séismes ces 7 derniers jours** "
-                    f"— dernier : M{recent.iloc[0]['magnitude']:.1f} "
-                    f"le {str(recent.iloc[0]['date'])[:16]} UTC")
+            fort = recent.loc[recent["magnitude"].idxmax()]
+            prof_txt = (f"à {fort['profondeur_km']:.0f} km de profondeur" if fort["profondeur_km"] >= 1
+                        else "près de la surface")
+            mag_txt = f"{fort['type_magnitude']} {fort['magnitude']:.2f}".replace(".", ",")
+            st.info(f"⚡ **{len(recent)} séismes ces 7 derniers jours.** Le plus fort : "
+                    f"{mag_txt}, le {fort['date_reunion']:%d/%m à %H:%M} (heure de La Réunion), "
+                    f"{prof_txt}.")
 
-    carte = make_carte(df, cluster=cluster_pts, basemap=basemap)
+    reperes = None
+    if voir_reperes and show_historique:
+        reperes = load_reperes()
+        reperes = reperes[reperes["dans_base"] == "non"]
+    carte = make_carte(df, cluster=cluster_pts, basemap=basemap, reperes=reperes)
     st_folium(carte, width="100%", height=600, returned_objects=[])
 
     with st.expander("ℹ️ À propos de la carte"):
@@ -272,7 +289,8 @@ with tab_carte:
         - **Cadre blanc pointillé** : zone de 230 km × 230 km centrée sur La Réunion
         - **Taille des cercles** proportionnelle à la magnitude
         - **Couleur** : gris < M1 · bleu M1–2 · vert M2–3 · orange M3–4 · rouge M4–5 · bordeaux ≥ M5
-        - Cliquer sur un point pour voir les détails (date, magnitude, profondeur)
+        - **Étoile** : séisme marquant connu par une autre source, mais absent du catalogue en ligne
+        - Cliquer sur un point pour voir la date, la magnitude et la profondeur
         """)
 
 # ── Tab 2 : Vue 3D ────────────────────────────────────────────────────────────
@@ -281,9 +299,10 @@ with tab_3d:
     st.caption("Les séismes apparaissent à leur profondeur réelle sous le relief — "
                "plus le point est bas, plus le foyer est profond.")
 
-    src_label = "historique + récents" if show_historique else f"récents ({days_live}j)"
-    st.caption(f"Affichage : {len(df)} événements ({src_label}) · "
-               "🖱 Glisser=rotation · ⇧+Glisser=panoramique · Molette=zoom · Double-clic=reset")
+    src_label = "tout le catalogue" if show_historique else f"{days_live} derniers jours"
+    st.caption(f"Profondeurs à l'échelle, relief exagéré environ {2.5 * vert_exag:.0f} fois. "
+               f"{len(df)} séismes ({src_label}) · "
+               "🖱 Glisser : tourner · Molette : zoom · Double-clic : revenir au départ")
 
     html_3d = make_vue3d_html(df, vert_exag=vert_exag)
     components.html(html_3d, height=640, scrolling=False)
@@ -308,7 +327,7 @@ with tab_stats:
         with col_a:
             # Timeline : nb de séismes par semaine
             df_t = df.copy()
-            df_t["semaine"] = df_t["date"].dt.to_period("W").dt.start_time
+            df_t["semaine"] = df_t["date_reunion"].dt.tz_localize(None).dt.to_period("W").dt.start_time
             df_t["semaine"] = pd.to_datetime(df_t["semaine"])
             timeline = df_t.groupby("semaine").size().reset_index(name="count")
             fig_tl = px.bar(
@@ -333,6 +352,7 @@ with tab_stats:
                 labels={"magnitude": "Magnitude"},
                 color_discrete_sequence=["#4fc3f7"],
             )
+            fig_mag.update_yaxes(title="Nombre")
             fig_mag.update_layout(
                 paper_bgcolor="#ffffff", plot_bgcolor="#f9f9fb",
                 font_color="#444", title_font_color="#1a1a2e",
@@ -350,7 +370,7 @@ with tab_stats:
                 color_continuous_scale="RdYlGn_r",
                 title="Profondeur vs Magnitude",
                 labels={"profondeur_km": "Profondeur (km)", "magnitude": "Magnitude"},
-                opacity=0.6,
+                opacity=0.6, render_mode="svg",
             )
             fig_sc.update_yaxes(autorange="reversed")
             fig_sc.update_layout(
@@ -362,25 +382,28 @@ with tab_stats:
         with col_d:
             # Sismicité par année
             if "annee" in df.columns:
-                par_an = df.groupby("annee").agg(
-                    nb=("magnitude", "count"),
-                    mag_moy=("magnitude", "mean"),
-                    mag_max=("magnitude", "max"),
-                ).reset_index()
+                ml = df["type_magnitude"].eq("ML")
+                par_an = df.groupby("annee").size().reset_index(name="nb")
+                max_md = df[~ml].groupby("annee")["magnitude"].max()
                 fig_an = go.Figure()
-                fig_an.add_bar(x=par_an["annee"], y=par_an["nb"],
-                               name="Nb séismes", marker_color="#6f42c1")
-                fig_an.add_scatter(x=par_an["annee"], y=par_an["mag_max"],
-                                   name="Mag max", yaxis="y2",
+                fig_an.add_bar(x=par_an["annee"], y=par_an["nb"], name="Nombre de séismes",
+                               marker_color=["#6f42c1" if a >= ANNEE_FIABLE else "#cfc6e0"
+                                             for a in par_an["annee"]])
+                fig_an.add_scatter(x=max_md.index, y=max_md.values,
+                                   name="Md max", yaxis="y2",
                                    line=dict(color="#ef5350", width=2), mode="lines+markers")
+                fig_an.add_scatter(x=df.loc[ml, "annee"], y=df.loc[ml, "magnitude"],
+                                   name="Séismes en ML", yaxis="y2", mode="markers",
+                                   marker=dict(symbol="star", size=13, color="#1a1a2e"))
                 fig_an.update_layout(
-                    title="Sismicité annuelle",
+                    title=f"Séismes par an (base presque vide avant {ANNEE_FIABLE})",
                     paper_bgcolor="#ffffff", plot_bgcolor="#f9f9fb",
                     font_color="#444", title_font_color="#1a1a2e",
                     yaxis=dict(title="Nb séismes", color="#6f42c1"),
-                    yaxis2=dict(title="Magnitude max", overlaying="y",
+                    yaxis2=dict(title="Magnitude", overlaying="y", range=[0, 5],
+                                tickmode="linear", dtick=1, showgrid=False,
                                 side="right", color="#ef5350"),
-                    legend=dict(bgcolor="rgba(255,255,255,0.8)"),
+                    legend=dict(orientation="h", y=-0.2),
                 )
                 st.plotly_chart(fig_an, width="stretch")
 
@@ -388,7 +411,7 @@ with tab_stats:
         st.markdown("#### Résumé")
         col_s1, col_s2, col_s3, col_s4 = st.columns(4)
         with col_s1:
-            st.metric("Magnitude moyenne", f"{df['magnitude'].mean():.2f}")
+            st.metric("Magnitude moyenne (Md)", f"{df.loc[~est_ml, 'magnitude'].mean():.2f}")
         with col_s2:
             st.metric("Prof. moyenne", f"{df['profondeur_km'].mean():.1f} km")
         with col_s3:
@@ -397,23 +420,32 @@ with tab_stats:
             st.metric("Période couverte",
                       f"{(df['date'].max() - df['date'].min()).days} jours")
 
-# ── Tab 4 : Données brutes ────────────────────────────────────────────────────
-with tab_data:
-    st.markdown(f"### Données brutes — {len(df)} événements")
+# ── Tab 4 : Fiabilité ─────────────────────────────────────────────────────────
+with tab_fiab:
+    afficher_fiabilite(catalogue, info)
 
-    cols_show = [c for c in ["date", "magnitude", "type_magnitude",
+# ── Tab 5 : Données brutes ────────────────────────────────────────────────────
+with tab_data:
+    st.markdown(f"### Données brutes : {len(df)} séismes")
+
+    cols_show = [c for c in ["date", "date_reunion", "magnitude", "type_magnitude",
                               "profondeur_km", "latitude", "longitude",
-                              "evaluation", "source"] if c in df.columns]
+                              "source"] if c in df.columns]
 
     df_show = df[cols_show].copy()
-    df_show["date"] = df_show["date"].astype(str).str[:19]
+    for c in ("date", "date_reunion"):
+        df_show[c] = df_show[c].dt.strftime("%Y-%m-%d %H:%M:%S")
 
     st.dataframe(
         df_show,
         width="stretch",
         height=500,
         column_config={
-            "magnitude"     : st.column_config.NumberColumn("Mag.", format="%.1f"),
+            "date"          : "Date (UTC)",
+            "date_reunion"  : "Date (heure Réunion)",
+            "type_magnitude": "Type",
+            "source"        : "Source",
+            "magnitude"     : st.column_config.NumberColumn("Mag.", format="%.2f"),
             "profondeur_km" : st.column_config.NumberColumn("Prof. (km)", format="%.1f"),
             "latitude"      : st.column_config.NumberColumn("Lat.", format="%.4f"),
             "longitude"     : st.column_config.NumberColumn("Lon.", format="%.4f"),

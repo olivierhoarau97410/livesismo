@@ -1,4 +1,4 @@
-# LIVESISMO — Sismicité live Piton de la Fournaise
+# LIVESISMO — Sismicité de l'île de La Réunion
 
 ## Lancement rapide (local)
 
@@ -25,7 +25,7 @@ Sans ce fichier, la vue 3D fonctionne quand même avec un terrain synthétique
 
 1. `git init` puis push sur GitHub (inclure `data/terrain_250m.npz` si < 100 Mo)
 2. Connecter le repo sur share.streamlit.io
-3. Les events frais sont rechargés automatiquement toutes les heures via `@st.cache_data(ttl=3600)`
+3. Le catalogue de l'IPGP est relu en entier au plus une fois par heure (`@st.cache_data(ttl=3600)`), pour tous les visiteurs à la fois
 
 ## Structure
 
@@ -34,11 +34,13 @@ LIVESISMO/
 ├── app.py                      ← point d'entrée Streamlit
 ├── requirements.txt
 ├── modules/
-│   ├── fetch.py                ← FDSN IPGP + fusion CSV historique
+│   ├── fetch.py                ← lecture du catalogue IPGP, copie locale en secours
+│   ├── fiabilite.py            ← onglet « Fiabilité & records »
 │   ├── carte2d.py              ← carte Folium 230 km × 230 km
-│   └── vue3d.py                ← surface 3D Plotly + séismes en profondeur
+│   └── vue3d.py                ← vue 3D Three.js, séismes en profondeur
 ├── data/
-│   ├── seismes_historique.csv  ← 20 ans de sismicité (2005-2025)
+│   ├── seismes_historique.csv  ← copie locale du catalogue IPGP (secours)
+│   ├── seismes_reperes.csv     ← séismes marquants et leurs sources, à compléter à la main
 │   └── terrain_250m.npz        ← DEM Réunion 250 m (généré par build_dem.py)
 └── tools/
     └── build_dem.py            ← mosaïque des 2 641 tuiles ASC IGN → .npz
@@ -46,6 +48,8 @@ LIVESISMO/
 
 ## Données
 
-- **Historique** : 2 068 événements 2005–2025 (FDSN IPGP, extrait via sismoILO.py)
-- **Live** : réseau PF, FDSN IPGP, fenêtre glissante configurable (7 à 365 jours)
+- **Séismes** : catalogue public de l'IPGP (service FDSN `ws.ipgp.fr`), boîte de 230 km autour de l'île
+- **Couverture** : environ 3 080 séismes au 16/12/2026, dont 73 avant 2020. Aucun classement n'est valable avant 2020
+- **Magnitudes** : presque toutes en Md (durée). Quelques-unes en ML (amplitude). Ne pas les comparer entre elles
+- **Secours** : si l'IPGP ne répond pas, l'appli affiche la copie locale et le signale en haut de page
 - **Terrain** : RGEALTI IGN 1 m (tuiles ASC dans `../Carto RUN/RGEALTI_1M/`)

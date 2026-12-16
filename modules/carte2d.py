@@ -6,7 +6,7 @@ Séismes colorés par magnitude, taille proportionnelle.
 import folium
 import pandas as pd
 import numpy as np
-from folium.plugins import MarkerCluster, MiniMap
+from folium.plugins import FastMarkerCluster, MiniMap
 
 # ── Paramètres géographiques ──────────────────────────────────────────────────
 CENTER      = (-21.11, 55.54)   # centre de La Réunion
@@ -36,13 +36,14 @@ def _mag_radius(mag: float) -> float:
 def make_carte(df: pd.DataFrame,
                cluster: bool = True,
                show_box: bool = True,
-               basemap: str = "CartoDB dark_matter") -> folium.Map:
+               basemap: str = "OpenStreetMap",
+               reperes: pd.DataFrame = None) -> folium.Map:
     """
     Retourne une carte Folium prête à injecter dans Streamlit.
     df doit contenir : latitude, longitude, magnitude, profondeur_km, date
     """
-    # Fonds de carte natifs folium (sans attribution externe requise)
-    TILES_NATIFS = {"CartoDB positron", "CartoDB dark_matter", "OpenStreetMap"}
+    # Fond natif folium (les fonds CARTO exigent désormais une clé API)
+    TILES_NATIFS = {"OpenStreetMap"}
 
     # Fonds personnalisés avec attribution
     TILES_CUSTOM = {
@@ -65,7 +66,7 @@ def make_carte(df: pd.DataFrame,
         m = folium.Map(location=CENTER, zoom_start=10, tiles=None, max_bounds=True)
         folium.TileLayer(tiles=cfg["tiles"], attr=cfg["attr"], name=cfg["name"]).add_to(m)
     else:
-        m = folium.Map(location=CENTER, zoom_start=9, tiles="CartoDB positron", max_bounds=True)
+        m = folium.Map(location=CENTER, zoom_start=9, tiles="OpenStreetMap", max_bounds=True)
 
     # Rectangle 230 km
     if show_box:
@@ -92,50 +93,53 @@ def make_carte(df: pd.DataFrame,
         icon=folium.Icon(color="darkblue", icon="mountain", prefix="fa"),
     ).add_to(m)
 
+    # Séismes marquants absents du catalogue en ligne
+    if reperes is not None:
+        for _, r in reperes.iterrows():
+            approx = " (position approximative)" if r["position"] == "approximative" else ""
+            folium.Marker(
+                location=(r["latitude"], r["longitude"]),
+                icon=folium.DivIcon(icon_size=(26, 26), icon_anchor=(13, 13), html=(
+                    "<div style='font-size:24px;line-height:26px;text-align:center;color:#fdd835;"
+                    "-webkit-text-stroke:1.2px #1a1a2e'>★</div>")),
+                tooltip=f"★ {r['titre']} : {r['magnitude_txt']} ({r['date_reunion']:%Y})",
+                popup=folium.Popup(
+                    f"<div style='font-size:12px;min-width:200px'><b>★ {r['titre']}</b><br>"
+                    f"{r['date_reunion']:%d/%m/%Y à %H:%M} (heure Réunion)<br>"
+                    f"<b>Magnitude :</b> {r['magnitude_txt']}<br>"
+                    f"<b>Profondeur :</b> {r['profondeur']}{approx}<br>{r['commentaire']}<br>"
+                    f"<i>Absent du catalogue en ligne.</i> "
+                    f"<a href='{r['source_url']}' target='_blank'>{r['source_nom']}</a></div>",
+                    max_width=280),
+            ).add_to(m)
+
     if df.empty:
         MiniMap(toggle_display=True).add_to(m)
         return m
 
-    # Couche séismes
-    layer = MarkerCluster(name="Séismes", disableClusteringAtZoom=10) if cluster else folium.FeatureGroup(name="Séismes")
-
-    for _, row in df.iterrows():
-        lat = row.get("latitude")
-        lon = row.get("longitude")
-        if pd.isna(lat) or pd.isna(lon):
-            continue
-
-        mag   = row.get("magnitude", np.nan)
-        depth = row.get("profondeur_km", np.nan)
-        date  = row.get("date", "")
-        src   = row.get("source", "")
-
-        depth_str = f"{depth:.1f} km" if not pd.isna(depth) else "?"
-        mag_str   = f"{mag:.1f}" if not pd.isna(mag) else "?"
-        date_str  = str(date)[:16] if date else "?"
-
-        popup_html = f"""
-        <div style='font-family:monospace;font-size:12px;min-width:180px'>
-          <b style='color:#ef5350'>🌊 Séisme</b><br>
-          <b>Date :</b> {date_str} UTC<br>
-          <b>Magnitude :</b> {mag_str}<br>
-          <b>Profondeur :</b> {depth_str}<br>
-          <b>Lat / Lon :</b> {lat:.4f} / {lon:.4f}<br>
-          <small style='color:#999'>{src}</small>
-        </div>"""
-
-        folium.CircleMarker(
-            location=(lat, lon),
-            radius=_mag_radius(mag),
-            color=_mag_color(mag),
-            fill=True,
-            fill_color=_mag_color(mag),
-            fill_opacity=0.75,
-            weight=0.8,
-            popup=folium.Popup(popup_html, max_width=240),
-            tooltip=f"M{mag_str} — {depth_str}",
-        ).add_to(layer)
-
+    # Couche séismes : données compactes, dessinées par le navigateur
+    # (une carte de 3 000 séismes pèse ainsi quelques centaines de Ko au lieu de 4 Mo)
+    points = [
+        [round(r.latitude, 4), round(r.longitude, 4),
+         round(_mag_radius(r.magnitude), 1), _mag_color(r.magnitude),
+         f"{r.type_magnitude} {r.magnitude:.1f}" if pd.notna(r.magnitude) else "M ?",
+         f"{r.profondeur_km:.1f} km" if pd.notna(r.profondeur_km) else "?",
+         f"{r.date_reunion:%d/%m/%Y %H:%M}"]
+        for r in df.itertuples(index=False)
+        if pd.notna(r.latitude) and pd.notna(r.longitude)
+    ]
+    dessin = """
+    function (r) {
+        var c = L.circleMarker(new L.LatLng(r[0], r[1]), {
+            radius: r[2], color: r[3], fillColor: r[3],
+            fill: true, fillOpacity: 0.75, weight: 0.8});
+        c.bindTooltip(r[4] + ', ' + r[5]);
+        c.bindPopup('<b>' + r[4] + '</b><br>' + r[6] + ' (heure Réunion)<br>Profondeur : '
+                    + r[5] + '<br>' + r[0].toFixed(3) + ' / ' + r[1].toFixed(3));
+        return c;
+    }"""
+    layer = FastMarkerCluster(points, callback=dessin, name="Séismes",
+                              disableClusteringAtZoom=10 if cluster else 1)
     layer.add_to(m)
 
     # Légende magnitude (coin bas-gauche, au-dessus du zoom)
@@ -146,9 +150,10 @@ def make_carte(df: pd.DataFrame,
         padding:10px 14px; font-family:monospace; font-size:12px; color:#333;
         border:1px solid #ccc; box-shadow:0 2px 8px rgba(0,0,0,0.12);'>
       <b style='color:#1a1a2e'>Magnitude</b><br>
-      <span style='color:#4fc3f7'>●</span> &lt; 2 &nbsp;
-      <span style='color:#43a047'>●</span> 2–3 &nbsp;
-      <span style='color:#fb8c00'>●</span> 3–4<br>
+      <span style='color:#a0a0a0'>●</span> &lt; 1 &nbsp;
+      <span style='color:#4fc3f7'>●</span> 1–2 &nbsp;
+      <span style='color:#81c784'>●</span> 2–3<br>
+      <span style='color:#ffb74d'>●</span> 3–4 &nbsp;
       <span style='color:#ef5350'>●</span> 4–5 &nbsp;
       <span style='color:#b71c1c'>●</span> ≥ 5
     </div>"""
