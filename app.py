@@ -81,7 +81,25 @@ hr { border-color: #e0e0e8; }
     /* Cacher le bouton hamburger desktop (sidebar toujours là) */
     [data-testid="collapsedControl"] { display: none !important; }
 }
-/* Mobile : on ne touche à RIEN — Streamlit gère nativement le hamburger */
+/* Téléphone : les cinq chiffres tiennent sur deux lignes, la carte arrive plus vite.
+   Le menu des filtres reste géré par Streamlit. */
+@media (max-width: 767px) {
+    [data-testid="stMainBlockContainer"] { padding-top: 3.5rem !important; }
+    [data-testid="stMainBlockContainer"] h1 { font-size: 1.45rem !important; padding: 0 !important; }
+    .st-key-chiffres [data-testid="stHorizontalBlock"] {
+        display: grid !important;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.6rem 0.5rem;
+    }
+    .st-key-chiffres [data-testid="stColumn"] { min-width: 0 !important; width: 100% !important; padding-bottom: 0.8rem; }
+    [data-testid="stMainBlockContainer"] h3 { font-size: 1.2rem !important; }
+    .st-key-chiffres [data-testid="stColumn"] [data-testid="stVerticalBlock"] { gap: 0 !important; }
+    .st-key-chiffres [data-testid="stMetricLabel"] { font-size: 0.72rem; }
+    .st-key-chiffres [data-testid="stMetricLabel"] p { font-size: 0.72rem !important; }
+    .st-key-chiffres [data-testid="stMetricValue"] { font-size: 1.1rem !important; }
+    .st-key-chiffres [data-testid="stCaptionContainer"] p { font-size: 0.7rem !important; line-height: 1.2; margin: 0; }
+    .st-key-trait_entete { display: none !important; }
+}
 [data-testid="stAppViewContainer"] > .main { padding-top: 0.5rem !important; }
 
 /* Badge source live */
@@ -103,7 +121,6 @@ from modules.fetch   import get_catalogue, apply_filters, vider_cache, load_hist
 from modules.carte2d import make_carte
 from modules.vue3d   import make_vue3d_html
 from modules.fiabilite import afficher as afficher_fiabilite, load_reperes, ANNEE_FIABLE, MAG_FIABLE
-import streamlit.components.v1 as components
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -213,7 +230,7 @@ else:
     st.warning(f"Le service de l'IPGP ne répond pas. L'appli affiche sa copie locale, "
                f"arrêtée au {derniere:%d/%m/%Y} : les séismes plus récents manquent.")
 
-m1, m2, m3, m4, m5 = st.columns(5)
+m1, m2, m3, m4, m5 = st.container(key="chiffres").columns(5)
 
 # Un séisme en ML et un séisme en Md ne se comparent pas : deux maximums séparés
 def plus_fort(d):
@@ -250,7 +267,8 @@ with m5:
                    "Détails dans l'onglet « Fiabilité & records ».")
     st.caption(f"pour les magnitudes > {MAG_FIABLE}".replace(".", ","))
 
-st.divider()
+with st.container(key="trait_entete"):
+    st.divider()
 
 # ═══════════════════════════════════════════════════════════════════════════════
 #  ONGLETS PRINCIPAUX
@@ -305,15 +323,7 @@ with tab_3d:
                "🖱 Glisser : tourner · Molette : zoom · Double-clic : revenir au départ")
 
     html_3d = make_vue3d_html(df, vert_exag=vert_exag)
-    components.html(html_3d, height=640, scrolling=False)
-    st.markdown("""<style>
-    /* Iframe 3D : toujours pleine largeur, hauteur fixe */
-    iframe[title="components.v1.html"] {
-        width: 100% !important;
-        min-height: 400px !important;
-        border: none !important;
-    }
-    </style>""", unsafe_allow_html=True)
+    st.iframe(html_3d, height=640, alt="Vue 3D des séismes sous le relief de La Réunion")
 
 # ── Tab 3 : Statistiques ──────────────────────────────────────────────────────
 with tab_stats:
